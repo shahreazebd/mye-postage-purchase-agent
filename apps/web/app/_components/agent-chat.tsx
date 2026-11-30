@@ -1,6 +1,6 @@
 "use client";
 
-import { SessionNotActiveError, type MessagePart } from "eve/client";
+import { SessionNotActiveError, type MessagePart, type SendTurnOptions } from "eve/client";
 import { activeTurn, activity, failure, interaction, interactions, turns } from "eve/events";
 import { useEveAgent } from "eve/react";
 import { AlertCircleIcon, BrainIcon, LogOutIcon, PlusIcon, SquareIcon } from "lucide-react";
@@ -133,15 +133,21 @@ export function AgentChat({
     });
   };
 
-  const sendFollowUpMessage = async (rawText: string) => {
+  const sendFollowUpMessage = async (
+    rawText: string,
+    extra?: { readonly clientContext?: SendTurnOptions["clientContext"] },
+  ) => {
     const text = rawText.trim();
     if (text.length === 0 || isResuming) return;
 
     setCancellationError(undefined);
     hasSubmittedMessage.current = true;
     if (agent.session !== undefined) replaceSessionRoute(agent.session.sessionId);
-    const options = turnOpen ? { turnPolicy: "steer" as const } : undefined;
-    await agent.send(text, options);
+    const options = {
+      ...(turnOpen ? { turnPolicy: "steer" as const } : {}),
+      ...(extra?.clientContext !== undefined ? { clientContext: extra.clientContext } : {}),
+    };
+    await agent.send(text, Object.keys(options).length > 0 ? options : undefined);
   };
 
   const handleSubmit = async (message: PromptInputMessage) => {

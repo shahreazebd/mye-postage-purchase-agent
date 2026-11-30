@@ -3,6 +3,8 @@
 import { defineRegistry } from "@json-render/react";
 import { shadcnComponents } from "@json-render/shadcn";
 import { uiCatalog } from "../../../../agent/lib/ui-catalog";
+import { BatchDownloadsComponent } from "./batch-downloads";
+import { BatchReviewComponent } from "./batch-review";
 import { ChartComponent } from "./chart-component";
 import {
   GridComponent,
@@ -64,6 +66,8 @@ export const { registry: uiRegistry } = defineRegistry(uiCatalog, {
     Chart: ChartComponent,
     Metric: MetricComponent,
     KeyValueList: KeyValueListComponent,
+    BatchReview: BatchReviewComponent,
+    BatchDownloads: BatchDownloadsComponent,
   },
   // Action handlers are wired dynamically inside SpecRenderer via JSONUIProvider
   // so they have access to the active chat session's onSendMessage callback.

@@ -2,6 +2,7 @@ import { defineCatalog } from "@json-render/core";
 import { schema } from "@json-render/react/schema";
 import { shadcnComponentDefinitions } from "@json-render/shadcn/catalog";
 import { z } from "zod";
+import { DEMO_CARRIERS } from "./batch-postage-validation";
 
 export const CHART_TYPES = [
   "bar",
@@ -65,10 +66,88 @@ export const keyValueListPropsSchema = z.object({
   columns: z.number().nullable(),
 });
 
+export const batchReviewOrderSchema = z.object({
+  id: z.string(),
+  marketplaceOrderId: z.string(),
+  purchaseDate: z.string(),
+  buyerName: z.string(),
+  addressLine1: z.string(),
+  addressLine2: z.string().nullable().optional(),
+  city: z.string(),
+  postCode: z.string(),
+  countryCode: z.string(),
+  phone: z.string(),
+  originalSku: z.string(),
+  modifiedSku: z.string(),
+  totalItems: z.number(),
+  totalWeightGrams: z.number(),
+  currency: z.string(),
+  totalPrice: z.number(),
+  isValid: z.boolean(),
+  validationErrors: z.array(z.string()),
+  isInternational: z.boolean(),
+  estimatedCost: z.number(),
+});
+
+export const batchReviewPropsSchema = z.object({
+  batchId: z.string(),
+  storeName: z.string(),
+  marketplace: z.string(),
+  originCountryCode: z.string(),
+  defaultCarrier: z.enum(DEMO_CARRIERS),
+  availableCarriers: z.array(z.enum(DEMO_CARRIERS)),
+  orders: z.array(batchReviewOrderSchema),
+});
+
+export const purchasedOrderSchema = z.object({
+  id: z.string(),
+  marketplaceOrderId: z.string(),
+  buyerName: z.string(),
+  addressLine1: z.string(),
+  city: z.string(),
+  postCode: z.string(),
+  countryCode: z.string(),
+  modifiedSku: z.string(),
+  totalItems: z.number(),
+  totalWeightGrams: z.number(),
+  currency: z.string(),
+  isInternational: z.boolean(),
+  trackingNumber: z.string(),
+  cost: z.number(),
+  status: z.enum(["SUCCESS", "FAILED"]),
+});
+
+export const salesReportRowSchema = z.object({
+  orderId: z.string(),
+  sku: z.string(),
+  quantity: z.number(),
+  buyer: z.string(),
+  carrier: z.string(),
+  trackingNumber: z.string(),
+  status: z.string(),
+  cost: z.number(),
+});
+
+export const batchDownloadsPropsSchema = z.object({
+  batchId: z.string(),
+  storeName: z.string(),
+  marketplace: z.string(),
+  carrier: z.enum(DEMO_CARRIERS),
+  purchasedAt: z.string(),
+  totalPurchased: z.number(),
+  totalFailed: z.number(),
+  totalCost: z.number(),
+  currency: z.string(),
+  orders: z.array(purchasedOrderSchema),
+  salesReportRows: z.array(salesReportRowSchema),
+});
+
 export type ChartSeries = z.infer<typeof chartSeriesSchema>;
 export type ChartProps = z.infer<typeof chartPropsSchema>;
 export type MetricProps = z.infer<typeof metricPropsSchema>;
 export type KeyValueListProps = z.infer<typeof keyValueListPropsSchema>;
+export type BatchReviewProps = z.infer<typeof batchReviewPropsSchema>;
+export type BatchDownloadsProps = z.infer<typeof batchDownloadsPropsSchema>;
 
 /**
  * Shared json-render catalog used by both the agent prompt (server/compile time)
@@ -130,7 +209,9 @@ export const uiCatalog = defineCatalog(schema, {
         title: "Labels Purchased (Last 7 Days)",
         description: "Daily shipment count",
         xKey: "date",
-        series: [{ key: "labels", label: "Labels", color: null, type: null, stackId: null }],
+        series: [
+          { key: "labels", label: "Labels", color: null, type: null, stackId: null },
+        ],
         data: [
           { date: "Nov 24", labels: 19 },
           { date: "Nov 25", labels: 25 },
@@ -172,6 +253,16 @@ export const uiCatalog = defineCatalog(schema, {
           { label: "Cost", value: "$8.45", badge: null },
         ],
       },
+    },
+    BatchReview: {
+      props: batchReviewPropsSchema,
+      description:
+        "Interactive bulk postage pre-purchase review UI from prepare_batch_postage. Shows carrier selector, validity checks, international order flags, inline order editing, order removal/selection, and Buy Postage / Cancel buttons.",
+    },
+    BatchDownloads: {
+      props: batchDownloadsPropsSchema,
+      description:
+        "Post-purchase bulk postage confirmation UI from execute_batch_postage. Shows purchase summary, tracking numbers table, and downloadable Report (.csv) + Merged Postages (.pdf) buttons.",
     },
   },
   actions: {
@@ -223,6 +314,7 @@ export const uiCatalogPrompt = uiCatalog.prompt({
     "6. When displaying single-order postage (get_order_postage) or parcel tracking (track_parcel), combine Card + Badge (status) + KeyValueList (IDs, carrier, tracking) + Button/Link with openUrl for labelLink/tracking URLs, and Alert if status is FAILED.",
     "7. When building interactive forms or quick-action buttons, wire Button on.press to 'sendMessage' or 'submitForm' (with $bindState on Input/Select/Radio/Checkbox/Switch) so user clicks immediately continue the conversation. For example, after a chart you can offer drill-down Buttons like 'Split by carrier', 'Split by store', or 'View failed orders' using sendMessage.",
     "8. For simple 2-3 choice clarifying questions or confirmations that should pause the current turn, prefer the ask_question tool so the user gets a native confirmation/choice card.",
-    "9. End the ```spec fence cleanly with a single closing ``` and never emit empty code blocks.",
+    "9. For bulk/batch postage purchases: after calling prepare_batch_postage, render ONLY a single BatchReview component in ```spec (do NOT add extra Alert/Card/Table components above or below it). CRITICAL: Always pass the COMPLETE orders array returned by prepare_batch_postage verbatim into BatchReview.props.orders — NEVER filter, omit, or exclude orders yourself. After the user clicks Buy Postage and execute_batch_postage succeeds, render a single BatchDownloads component in ```spec.",
+    "10. End the ```spec fence cleanly with a single closing ``` and never emit empty code blocks.",
   ],
 });
