@@ -1,12 +1,33 @@
 {
   "version": 2,
   "skills": {
+    "core": {
+      "source": "vercel-labs/json-render",
+      "commit": "372ae4f487d02bd2f591e94a84527de40f3938df",
+      "sourceType": "github",
+      "skillPath": "skills/core/SKILL.md",
+      "computedHash": "97e900cabdf4cfe1ec249433bcb6c49a1d6afacf4b0b0a02d57ed195f44188b2"
+    },
     "eve": {
       "source": "vercel/eve",
-      "commit": "518473f524b399eacf77e4001944231fc5bd65cb",
+      "commit": "372281a1debfa9d4c7348319b05ec2725372cf71",
       "sourceType": "github",
       "skillPath": "skills/eve/SKILL.md",
       "computedHash": "9c1eaa91f1aa5a1733b90937ee5186bc14f43e88ef6524a956750e535b0e2a60"
+    },
+    "json-render-shadcn": {
+      "source": "vercel-labs/json-render",
+      "commit": "372ae4f487d02bd2f591e94a84527de40f3938df",
+      "sourceType": "github",
+      "skillPath": "skills/json-render-shadcn/SKILL.md",
+      "computedHash": "d10903dcfdb5f8abe8ab56689e2c7217b0c89631eb8cfd7317c33424d75a5136"
+    },
+    "react": {
+      "source": "vercel-labs/json-render",
+      "commit": "372ae4f487d02bd2f591e94a84527de40f3938df",
+      "sourceType": "github",
+      "skillPath": "skills/react/SKILL.md",
+      "computedHash": "dd12accbbb691798bde8ed722603033677cd2dcf5d5479aa01d5750b13daf384"
     }
   }
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import type { UserContent } from "ai";
+import { SessionNotActiveError, type MessagePart } from "eve/client";
+import { activeTurn, activity, failure, interaction, interactions, turns } from "eve/events";
 import { useEveAgent } from "eve/react";
 import { AlertCircleIcon, BrainIcon, LogOutIcon, PlusIcon, SquareIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -42,15 +43,11 @@ export function AgentChat({
   const [hasInputText, setHasInputText] = useState(false);
   const hasSubmittedMessage = useRef(false);
 
-  // Read the fake-auth session from localStorage.
-  const [companyId, setCompanyId] = useState<string | null>(null);
+  // Redirect to login when there is no fake-auth session in localStorage.
   useEffect(() => {
-    const session = getSession();
-    if (!session) {
+    if (!getSession()) {
       router.replace("/login");
-      return;
     }
-    setCompanyId(session.company.id);
   }, [router]);
 
   const replaceSessionRoute = (nextSessionId: string) => {
@@ -83,7 +80,10 @@ export function AgentChat({
     resume: sessionId !== undefined,
     // Forward the company ID as a request header on every turn.
     // The eve channel's custom AuthFn reads this and sets principalId.
-    headers: companyId ? { "x-company-id": companyId } : undefined,
+    headers: (): Record<string, string> => {
+      const id = getSession()?.company.id;
+      return id ? { "x-company-id": id } : {};
+    },
     onSessionChange(session) {
       if (hasSubmittedMessage.current && session !== undefined) {
         replaceSessionRoute(session.sessionId);
@@ -91,28 +91,38 @@ export function AgentChat({
     },
   });
 
-  const isBusy = agent.status === "submitted" || agent.status === "streaming";
+  const isBusy = agent.status === "busy";
+  // A turn waiting on a person is open while the store is idle; it still takes steering and Stop.
+  const turnOpen = activeTurn(agent.view) !== undefined;
   const isResuming = agent.status === "resuming";
-  const isEmpty = agent.data.messages.length === 0;
-  const lastMessage = agent.data.messages.at(-1);
+  const isEmpty = agent.messages.length === 0;
+  const lastMessage = agent.messages.at(-1);
   const isPendingAssistantShell =
-    lastMessage?.role === "assistant" &&
-    lastMessage.parts.every((part) => part.type === "step-start");
+    lastMessage?.role === "assistant" && lastMessage.parts.length === 0;
+  const now = activity(agent.view);
   const showPendingThinking =
     isBusy &&
-    (agent.status === "submitted" || lastMessage?.role !== "assistant" || isPendingAssistantShell);
-  const turnFailure = isBusy || isResuming ? undefined : getLatestTurnFailure(agent.events);
+    now.kind !== "waiting-on-interaction" &&
+    (lastMessage?.role !== "assistant" || isPendingAssistantShell);
+  const failed =
+    isBusy || isResuming ? undefined : failure(agent.view, turns(agent.view).at(-1)?.turnId);
+  const turnFailure =
+    failed?.code === "MODEL_CALL_FAILED"
+      ? "The model is temporarily unavailable. Please try again."
+      : failed?.message;
   const errorMessage = cancellationError ?? agent.error?.message ?? turnFailure;
   const hasConversationContent = sessionless || !isEmpty || errorMessage !== undefined;
   const showConversationLayout = isResuming || hasConversationContent;
   const activeSessionId = sessionId ?? agent.session?.sessionId;
+  const sessionEnded =
+    SessionNotActiveError.is(agent.error) && agent.error.code === "session_not_active";
   // Answers are accepted while work runs; the server's settlement closes each request.
-  const canRespond = (requestId: string) =>
-    !isResuming && agent.data.inputs[requestId]?.status === "open";
+  const canRespond = (interactionId: string) =>
+    !isResuming && !sessionEnded && interaction(agent.view, interactionId)?.status === "open";
   // A tool call can ask several questions at once, and its message part holds only the latest.
   const questionsFor = (callId: string) =>
-    Object.values(agent.data.inputs).filter(
-      (input) => input.request.kind === "question" && input.request.action.callId === callId,
+    interactions(agent.view).filter(
+      (input) => input.request.kind === "question" && input.call?.callId === callId,
     );
 
   const requestCancellation = () => {
@@ -126,31 +136,31 @@ export function AgentChat({
     const text = message.text.trim();
     if ((text.length === 0 && message.files.length === 0) || isResuming) return;
 
-    setHasInputText(false);
     setCancellationError(undefined);
     hasSubmittedMessage.current = true;
     if (agent.session !== undefined) replaceSessionRoute(agent.session.sessionId);
-    const options = isBusy ? { turnPolicy: "steer" as const } : undefined;
+    const options = turnOpen ? { turnPolicy: "steer" as const } : undefined;
 
     if (message.files.length === 0) {
       await agent.send(text, options);
-      return;
+    } else {
+      const parts: MessagePart[] = [];
+      if (text.length > 0) {
+        parts.push({ text, type: "text" });
+      }
+      for (const file of message.files) {
+        parts.push({
+          data: file.url,
+          filename: file.filename,
+          mediaType: file.mediaType,
+          type: "file",
+        });
+      }
+
+      await agent.send(parts, options);
     }
 
-    const parts: UserContent = [];
-    if (text.length > 0) {
-      parts.push({ text, type: "text" });
-    }
-    for (const file of message.files) {
-      parts.push({
-        data: file.url,
-        filename: file.filename,
-        mediaType: file.mediaType,
-        type: "file",
-      });
-    }
-
-    await agent.send(parts, options);
+    setHasInputText(false);
   };
 
   const composer = (
@@ -162,7 +172,7 @@ export function AgentChat({
       />
       <ComposerAction
         hasInputText={hasInputText}
-        isBusy={isBusy}
+        isBusy={isBusy || turnOpen}
         isResuming={isResuming}
         onCancel={requestCancellation}
       />
@@ -188,22 +198,24 @@ export function AgentChat({
         >
           <ConversationTopFade className="top-14" />
           <ConversationContent className="mx-auto w-full max-w-3xl gap-6 px-4 pt-20 pb-36 sm:px-6">
-            {agent.data.messages.map((message, index) =>
+            {agent.messages.map((message, index) =>
               showPendingThinking &&
               isPendingAssistantShell &&
               message.id === lastMessage.id ? null : (
                 <AgentMessage
                   canRespond={canRespond}
-                  isStreaming={
-                    agent.status === "streaming" && index === agent.data.messages.length - 1
-                  }
+                  isStreaming={isBusy && index === agent.messages.length - 1}
                   key={message.id}
                   message={message}
-                  questionsFor={questionsFor}
-                  onInputResponses={(inputResponses) => {
+                  onAnswers={async (answers) => {
                     setCancellationError(undefined);
-                    return agent.respond(inputResponses);
+                    await agent.respond(answers).catch((cause: unknown) => {
+                      setCancellationError(
+                        cause instanceof Error ? cause.message : "Unable to submit the answer.",
+                      );
+                    });
                   }}
+                  questionsFor={questionsFor}
                 />
               ),
             )}
@@ -338,28 +350,4 @@ function PendingThinking() {
 
 function toErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Unable to cancel the response.";
-}
-
-function getLatestTurnFailure(
-  events: ReturnType<typeof useEveAgent>["events"],
-): string | undefined {
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const event = events[index];
-
-    if (event.type === "turn.failed") {
-      return event.data.code === "MODEL_CALL_FAILED"
-        ? "The model is temporarily unavailable. Please try again."
-        : event.data.message;
-    }
-
-    if (event.type === "turn.completed" || event.type === "turn.cancelled") {
-      return undefined;
-    }
-
-    if (event.type === "message.received") {
-      return undefined;
-    }
-  }
-
-  return undefined;
 }

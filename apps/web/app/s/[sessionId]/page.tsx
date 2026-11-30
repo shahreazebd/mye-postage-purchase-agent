@@ -6,5 +6,5 @@ export default async function SessionPage({
   readonly params: Promise<{ readonly sessionId: string }>;
 }) {
   const { sessionId } = await params;
-  return <AgentChat sessionId={sessionId} />;
+  return <AgentChat key={sessionId} sessionId={sessionId} />;
 }
