@@ -22,6 +22,7 @@ import {
   usePromptInputAttachments,
 } from "@/components/ai-elements/prompt-input";
 import { Shimmer } from "@/components/ai-elements/shimmer";
+import { ChatActionsProvider } from "@/components/json-render/chat-actions-context";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { getSession, logout } from "@/app/lib/fake-auth";
@@ -132,6 +133,17 @@ export function AgentChat({
     });
   };
 
+  const sendFollowUpMessage = async (rawText: string) => {
+    const text = rawText.trim();
+    if (text.length === 0 || isResuming) return;
+
+    setCancellationError(undefined);
+    hasSubmittedMessage.current = true;
+    if (agent.session !== undefined) replaceSessionRoute(agent.session.sessionId);
+    const options = turnOpen ? { turnPolicy: "steer" as const } : undefined;
+    await agent.send(text, options);
+  };
+
   const handleSubmit = async (message: PromptInputMessage) => {
     const text = message.text.trim();
     if ((text.length === 0 && message.files.length === 0) || isResuming) return;
@@ -197,31 +209,33 @@ export function AgentChat({
           }
         >
           <ConversationTopFade className="top-14" />
-          <ConversationContent className="mx-auto w-full max-w-3xl gap-6 px-4 pt-20 pb-36 sm:px-6">
-            {agent.messages.map((message, index) =>
-              showPendingThinking &&
-              isPendingAssistantShell &&
-              message.id === lastMessage.id ? null : (
-                <AgentMessage
-                  canRespond={canRespond}
-                  isStreaming={isBusy && index === agent.messages.length - 1}
-                  key={message.id}
-                  message={message}
-                  onAnswers={async (answers) => {
-                    setCancellationError(undefined);
-                    await agent.respond(answers).catch((cause: unknown) => {
-                      setCancellationError(
-                        cause instanceof Error ? cause.message : "Unable to submit the answer.",
-                      );
-                    });
-                  }}
-                  questionsFor={questionsFor}
-                />
-              ),
-            )}
-            {showPendingThinking ? <PendingThinking /> : null}
-            {errorMessage ? <ErrorMessage message={errorMessage} /> : null}
-          </ConversationContent>
+          <ChatActionsProvider sendMessage={sendFollowUpMessage}>
+            <ConversationContent className="mx-auto w-full max-w-3xl gap-6 px-4 pt-20 pb-36 sm:px-6">
+              {agent.messages.map((message, index) =>
+                showPendingThinking &&
+                isPendingAssistantShell &&
+                message.id === lastMessage.id ? null : (
+                  <AgentMessage
+                    canRespond={canRespond}
+                    isStreaming={isBusy && index === agent.messages.length - 1}
+                    key={message.id}
+                    message={message}
+                    onAnswers={async (answers) => {
+                      setCancellationError(undefined);
+                      await agent.respond(answers).catch((cause: unknown) => {
+                        setCancellationError(
+                          cause instanceof Error ? cause.message : "Unable to submit the answer.",
+                        );
+                      });
+                    }}
+                    questionsFor={questionsFor}
+                  />
+                ),
+              )}
+              {showPendingThinking ? <PendingThinking /> : null}
+              {errorMessage ? <ErrorMessage message={errorMessage} /> : null}
+            </ConversationContent>
+          </ChatActionsProvider>
           <ConversationScrollButton />
         </Conversation>
       ) : null}
